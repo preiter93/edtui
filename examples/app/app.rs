@@ -1,6 +1,8 @@
 use std::error::Error;
+use std::sync::{Arc, LazyLock};
 
-use edtui::{EditorEventHandler, EditorState, EditorView, SyntaxHighlighter};
+use edtui::syntect::parsing::SyntaxSet;
+use edtui::{EditorEventHandler, EditorState, EditorView, SyntaxHighlighter, THEME_SET};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyModifiers};
 use ratatui::{prelude::*, widgets::Widget};
 
@@ -8,6 +10,9 @@ use crate::term::Term;
 use crate::theme::Theme;
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+static BAT_SYNTAX_SET: LazyLock<Arc<SyntaxSet>> =
+    LazyLock::new(|| Arc::new(two_face::syntax::extra_newlines()));
 
 #[derive(Default)]
 pub struct App {
@@ -56,12 +61,18 @@ impl App {
 
 impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let syntax_highlighter = SyntaxHighlighter::new("dracula", "rs").ok();
-
         EditorView::new(&mut self.context.state)
             .wrap(true)
             .theme(Theme::new().editor)
-            .syntax_highlighter(syntax_highlighter)
+            .syntax_highlighter(Some(markdown_highlighter()))
             .render(area, buf)
     }
+}
+
+fn markdown_highlighter() -> SyntaxHighlighter {
+    let syntax_set = BAT_SYNTAX_SET.clone();
+    let markdown = syntax_set.find_syntax_by_extension("md").unwrap().clone();
+    let theme = THEME_SET.themes["dracula"].clone();
+
+    SyntaxHighlighter::with_sets(theme, THEME_SET.clone(), markdown, syntax_set)
 }

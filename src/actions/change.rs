@@ -195,24 +195,32 @@ mod tests {
 
     #[test]
     fn test_change_line_selection() {
+        // given
         let mut state = EditorState::new(Lines::from("first\nsecond\nthird"));
         state.mode = EditorMode::Insert;
         let selection = Selection::new(Index2::new(0, 0), Index2::new(1, 0)).line_mode();
         state.selection = Some(selection);
 
+        // when
         ChangeSelection.execute(&mut state);
+
+        // then
         assert_eq!(state.lines, Lines::from("\nthird"));
         assert_eq!(state.cursor, Index2::new(0, 0));
     }
 
     #[test]
     fn test_change_line_selection_of_trailing_lines() {
+        // given
         let mut state = EditorState::new(Lines::from("first\nsecond\nthird"));
         state.mode = EditorMode::Insert;
         let selection = Selection::new(Index2::new(1, 0), Index2::new(2, 0)).line_mode();
         state.selection = Some(selection);
 
+        // when
         ChangeSelection.execute(&mut state);
+
+        // then
         assert_eq!(state.lines, Lines::from("first\n"));
         assert_eq!(state.cursor, Index2::new(1, 0));
     }

@@ -24,6 +24,7 @@ once_cell = { version = "1", optional = true }
 
 [dev-dependencies]
 ratatui = { package = "ratatui", version = "0.30" }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 
 [[example]]
 name = "app"
@@ -58,3 +59,6 @@ arboard = ["dep:arboard"]
 mouse-support = []
 syntax-highlighting = ["dep:syntect", "dep:once_cell"]
 system-editor = ["dep:edit"]
+
+[profile.dev.package."*"]
+opt-level = 3

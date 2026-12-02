@@ -36,7 +36,7 @@ Repeat edits with '.': foo foo foo
 Built-in search using the '/' command.
 
 Supports syntax highlighting:
-```
+```rust
 fn main() {
     let state = EditorState::default();
     let highlighter = SyntaxHighlighter::new(\"dracula\", \"rs\");
