@@ -25,6 +25,7 @@ fn load_default_themes() -> ThemeSet {
 }
 
 /// Syntax highlighter settings including theme and syntax.
+#[derive(Clone)]
 pub struct SyntaxHighlighter {
     theme: Theme,
     theme_set: Arc<ThemeSet>,
