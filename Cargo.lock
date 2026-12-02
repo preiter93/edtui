@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "edtui"
-version = "0.11.9"
+version = "0.11.10"
 dependencies = [
  "arbitrary",
  "arboard",
