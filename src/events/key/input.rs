@@ -76,11 +76,11 @@ impl KeyInput {
         }
     }
 
-    /// Normalize AltGr key events for international keyboard support.
+    /// Normalize `AltGr` key events for international keyboard support.
     ///
     /// Strips Ctrl+Alt modifiers from non-alphabetic characters, allowing
     /// symbols like `[`, `]`, `{`, `}`, `\`, `@` to be typed on keyboards
-    /// where these require AltGr (e.g., German, Swiss German).
+    /// where these require `AltGr` (e.g., German, Swiss German).
     #[must_use]
     pub fn normalize_altgr(self) -> Self {
         if let KeyCode::Char(c) = self.key {
@@ -182,21 +182,21 @@ impl Modifiers {
         shift: true,
     };
 
-    /// Returns true if Ctrl+Alt are both pressed (typical AltGr representation).
+    /// Returns true if Ctrl+Alt are both pressed (typical `AltGr` representation).
     #[must_use]
-    pub(crate) fn is_ctrl_alt(&self) -> bool {
+    pub(crate) fn is_ctrl_alt(self) -> bool {
         self.ctrl && self.alt
     }
 
     /// Returns true if Alt is pressed (without Ctrl).
     #[must_use]
-    pub(crate) fn is_alt_only(&self) -> bool {
+    pub(crate) fn is_alt_only(self) -> bool {
         self.alt && !self.ctrl
     }
 
     /// Returns modifiers with Ctrl and Alt stripped, preserving only Shift.
     #[must_use]
-    pub(crate) fn without_ctrl_alt(&self) -> Self {
+    pub(crate) fn without_ctrl_alt(self) -> Self {
         Self {
             ctrl: false,
             alt: false,

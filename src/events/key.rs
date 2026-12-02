@@ -1058,6 +1058,7 @@ fn emacs_keybindings() -> HashMap<KeyEventRegister, Action> {
 pub struct KeyInputSequence(Vec<KeyInput>);
 
 impl KeyInputSequence {
+    #[must_use]
     pub fn new(keys: Vec<KeyInput>) -> Self {
         KeyInputSequence(keys)
     }
@@ -1072,7 +1073,7 @@ impl From<Vec<KeyInput>> for KeyInputSequence {
 #[allow(deprecated)]
 impl From<Vec<deprecated::KeyEvent>> for KeyInputSequence {
     fn from(events: Vec<deprecated::KeyEvent>) -> Self {
-        KeyInputSequence(events.into_iter().map(|event| event.into()).collect())
+        KeyInputSequence(events.into_iter().map(Into::into).collect())
     }
 }
 

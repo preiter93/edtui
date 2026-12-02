@@ -101,7 +101,7 @@ impl LineWrapper {
             current_width += char_width(ch, tab_width);
             if current_width > split_at {
                 let (a, b) = split_str_at(s, i);
-                return (a.to_string(), b.to_string());
+                return (a.clone(), b.clone());
             }
         }
 

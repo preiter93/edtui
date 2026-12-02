@@ -5,16 +5,17 @@ use crate::syntect::{
     parsing::{SyntaxReference, SyntaxSet},
 };
 use crate::view::syntax_higlighting::SyntaxHighlighterError::{ExtensionNotFound, ThemeNotFound};
-use once_cell::sync::Lazy;
 use ratatui_core::style::{Color, Style};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 use std::sync::Arc;
+use std::sync::LazyLock;
 use syntect::dumps::from_binary;
 
-pub static SYNTAX_SET: Lazy<Arc<SyntaxSet>> =
-    Lazy::new(|| Arc::new(SyntaxSet::load_defaults_newlines()));
-pub static THEME_SET: Lazy<Arc<ThemeSet>> = Lazy::new(|| Arc::new(load_default_themes()));
+pub static THEME_SET: LazyLock<Arc<ThemeSet>> = LazyLock::new(|| Arc::new(load_default_themes()));
+
+pub static SYNTAX_SET: LazyLock<Arc<SyntaxSet>> =
+    LazyLock::new(|| Arc::new(SyntaxSet::load_defaults_newlines()));
 
 fn load_default_themes() -> ThemeSet {
     from_binary(include_bytes!("../../assets/default.themedump"))
@@ -50,6 +51,10 @@ impl SyntaxHighlighter {
     ///
     /// let syntax_highlighter = SyntaxHighlighter::new("dracula", "rs");
     /// ```
+    ///
+    /// # Errors
+    /// - theme cannot be found
+    /// - extension cannot be found
     pub fn new<'c>(theme: &'c str, extension: &'c str) -> Result<Self, SyntaxHighlighterError<'c>> {
         let theme_set = THEME_SET.clone();
         let syntax_set = SYNTAX_SET.clone();
@@ -72,7 +77,7 @@ impl SyntaxHighlighter {
         })
     }
 
-    /// Creates a new [`SyntaxHighlighter`] with a given custom given Theme and SyntaxReference
+    /// Creates a new [`SyntaxHighlighter`] with a given custom given `Theme` and `SyntaxReference`
     ///
     /// Syntax highlighting is currently highly experimental, and there might be breaking
     /// changes in the future.
@@ -169,6 +174,9 @@ impl SyntaxHighlighter {
     /// "`two-dark`"
     /// "`visual-studio-dark`"
     /// "`zenburn`"
+    ///
+    /// # Errors
+    /// - theme cannot be found
     pub fn theme(mut self, theme: &'_ str) -> Result<Self, SyntaxHighlighterError<'_>> {
         let theme = match self.theme_set.themes.get(theme) {
             Some(v) => v.clone(),
@@ -223,8 +231,8 @@ impl SyntaxHighlighter {
 impl Display for SyntaxHighlighterError<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            ThemeNotFound(theme) => write!(f, "Could not find theme {}", theme),
-            ExtensionNotFound(extension) => write!(f, "Could not find extension {}", extension),
+            ThemeNotFound(theme) => write!(f, "Could not find theme {theme}"),
+            ExtensionNotFound(extension) => write!(f, "Could not find extension {extension}"),
         }
     }
 }

@@ -282,7 +282,7 @@ impl Widget for EditorView<'_, '_> {
         let mut search_selection: Option<Selection> = None;
         if self.state.mode == EditorMode::Search {
             search_selection = (&self.state.search).into();
-        };
+        }
         let selections = vec![&self.state.selection, &search_selection];
 
         let mut cursor_position: Option<Position> = None;

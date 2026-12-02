@@ -85,7 +85,7 @@ impl MouseEventHandler {
                 }
             }
             MouseEvent::ScrollUp(_) | MouseEvent::ScrollDown(_) | MouseEvent::None => (),
-        };
+        }
     }
 
     fn handle_scroll_up(state: &mut EditorState) {
@@ -125,8 +125,11 @@ impl MouseEventHandler {
     /// Checks if the mouse event occurred within the editor's screen area.
     fn is_within_bounds(event: &MouseEvent, state: &EditorState) -> bool {
         let mouse = match event {
-            MouseEvent::Down(pos) | MouseEvent::Up(pos) | MouseEvent::Drag(pos) => pos,
-            MouseEvent::ScrollUp(pos) | MouseEvent::ScrollDown(pos) => pos,
+            MouseEvent::Down(pos)
+            | MouseEvent::Up(pos)
+            | MouseEvent::Drag(pos)
+            | MouseEvent::ScrollUp(pos)
+            | MouseEvent::ScrollDown(pos) => pos,
             MouseEvent::None => return false,
         };
 

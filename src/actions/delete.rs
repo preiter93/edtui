@@ -58,7 +58,7 @@ impl Execute for ReplaceChar {
         state.capture();
         if let Some(ch) = state.lines.get_mut(index) {
             *ch = self.0;
-        };
+        }
     }
 
     fn is_repeatable(&self) -> bool {
