@@ -13,6 +13,8 @@ use self::{mode::EditorMode, selection::Selection, undo::Stack};
 use crate::actions::{Action, Execute};
 use crate::clipboard::{Clipboard, ClipboardTrait};
 use crate::helper::max_col;
+#[cfg(feature = "syntax-highlighting")]
+use crate::view::syntax_higlighting::HighlightCache;
 use crate::{Index2, Lines};
 use ratatui_core::layout::Position;
 
@@ -61,6 +63,10 @@ pub struct EditorState {
     /// Flag indicating a system editor was requested.
     #[cfg(feature = "system-editor")]
     pub(crate) system_edit_requested: bool,
+
+    /// Cached parser states for syntax highlighting.
+    #[cfg(feature = "syntax-highlighting")]
+    pub(crate) highlight_cache: HighlightCache,
 }
 
 impl Default for EditorState {
@@ -98,6 +104,8 @@ impl EditorState {
             insert_recording: None,
             #[cfg(feature = "system-editor")]
             system_edit_requested: false,
+            #[cfg(feature = "syntax-highlighting")]
+            highlight_cache: HighlightCache::default(),
         }
     }
 

@@ -742,12 +742,16 @@ mod tests {
 
     #[test]
     fn test_delete_line_selection_of_trailing_lines() {
+        // given
         let mut state = EditorState::new(Lines::from("first\nsecond\nthird"));
         let st = Index2::new(1, 0);
         let en = Index2::new(2, 0);
         state.selection = Some(Selection::new(st, en).line_mode());
 
+        // when
         DeleteSelection.execute(&mut state);
+
+        // then
         assert_eq!(state.lines, Lines::from("first"));
         assert_eq!(state.cursor, Index2::new(0, 0));
     }

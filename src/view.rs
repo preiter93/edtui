@@ -8,7 +8,7 @@ pub mod theme;
 
 use render_line::RenderLine;
 #[cfg(feature = "syntax-highlighting")]
-use syntax_higlighting::SyntaxHighlighter;
+use syntax_higlighting::{LineHighlighter, SyntaxHighlighter};
 
 use crate::{
     helper::{max_col, rect_indent_y},
@@ -293,6 +293,15 @@ impl Widget for EditorView<'_, '_> {
         let line_numbers_enabled = line_numbers != LineNumbers::None;
         let is_relative = line_numbers == LineNumbers::Relative;
 
+        // Parsed lines are cached, so a render only parses lines that changed or weren't shown yet.
+        #[cfg(feature = "syntax-highlighting")]
+        let mut line_highlighter = self.syntax_highlighter.as_ref().map(|syntax| {
+            let visible_rows = offset_y..offset_y + height;
+            self.state
+                .highlight_cache
+                .line_highlighter(visible_rows, lines, syntax)
+        });
+
         let row_index = offset_y;
         for (row_index, line) in (offset_y..).zip(lines.iter_row().skip(row_index)) {
             if content_area.height == 0 {
@@ -311,7 +320,7 @@ impl Widget for EditorView<'_, '_> {
                 &self.theme.base,
                 &self.theme.selection_style,
                 #[cfg(feature = "syntax-highlighting")]
-                self.syntax_highlighter.as_ref(),
+                line_highlighter.as_mut(),
             );
 
             let render_line = if wrap_lines {
@@ -425,18 +434,17 @@ fn generate_spans<'a>(
     col_skips: usize,
     base_style: &Style,
     selection_style: &Style,
-    #[cfg(feature = "syntax-highlighting")] syntax_highlighter: Option<&SyntaxHighlighter>,
+    #[cfg(feature = "syntax-highlighting")] line_highlighter: Option<&mut LineHighlighter>,
 ) -> Vec<Span<'a>> {
     #[cfg(feature = "syntax-highlighting")]
-    if let Some(syntax) = syntax_highlighter {
+    if let Some(line_highlighter) = line_highlighter {
         return line_into_highlighted_spans_with_selections(
             line,
             selections,
             highlights,
-            syntax,
+            line_highlighter,
             row_index,
             col_skips,
-            base_style,
             selection_style,
         );
     }
@@ -449,4 +457,44 @@ fn generate_spans<'a>(
         base_style,
         selection_style,
     )
+}
+
+#[cfg(all(test, feature = "syntax-highlighting"))]
+mod tests {
+    use super::*;
+    use crate::Lines;
+    use ratatui_core::style::Color;
+
+    const COMMENT: Option<Color> = Some(Color::Rgb(98, 114, 164));
+
+    fn second_column_colors(state: &mut EditorState, height: u16) -> Vec<Option<Color>> {
+        let area = Rect::new(0, 0, 20, height);
+        let mut buf = Buffer::empty(area);
+        let syntax_highlighter = SyntaxHighlighter::new("dracula", "rs").unwrap();
+        EditorView::new(state)
+            .wrap(false)
+            .syntax_highlighter(Some(syntax_highlighter))
+            .render(area, &mut buf);
+
+        (0..height).map(|y| buf[(1, y)].fg.into()).collect()
+    }
+
+    #[test]
+    fn test_highlight_block_comment_in_large_file() {
+        // given
+        let text = format!("/*\n{}*/\ncode();", " comment\n".repeat(1200));
+        let mut state = EditorState::new(Lines::from(text.as_str()));
+        state.cursor = Index2::new(1202, 0);
+
+        // when
+        let first_render = second_column_colors(&mut state, 3);
+        let second_render = second_column_colors(&mut state, 3);
+        let third_render = second_column_colors(&mut state, 3);
+
+        // then
+        assert_ne!(first_render[0], COMMENT);
+        assert_ne!(second_render[0], COMMENT);
+        assert_eq!(third_render[0], COMMENT);
+        assert_ne!(third_render[1], COMMENT);
+    }
 }
