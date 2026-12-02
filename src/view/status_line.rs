@@ -104,10 +104,12 @@ impl EditorStatusLine {
         since = "0.10.4",
         note = "Please use `alignment(HorizontalAlignment::Left)` or `alignment(HorizontalAlignment::Right)` instead"
     )]
+    #[must_use]
     pub fn align_left(self, align_left: bool) -> Self {
-        let alignment = match align_left {
-            true => HorizontalAlignment::Left,
-            false => HorizontalAlignment::Right,
+        let alignment = if align_left {
+            HorizontalAlignment::Left
+        } else {
+            HorizontalAlignment::Right
         };
         self.alignment(alignment)
     }

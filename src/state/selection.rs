@@ -166,7 +166,7 @@ pub(crate) fn set_selection_with_lines(
 ) {
     if let Some(sel) = selection {
         if sel.line_mode {
-            let anchor_row = sel.anchor.map(|a| a.row).unwrap_or(sel.start.row);
+            let anchor_row = sel.anchor.map_or(sel.start.row, |a| a.row);
             let cursor_row = index.row;
 
             let (top_row, bottom_row) = if anchor_row <= cursor_row {

@@ -325,7 +325,7 @@ impl Execute for MoveToMatchinBracket {
             if state.mode == EditorMode::Visual {
                 set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
             }
-        };
+        }
     }
 }
 
@@ -429,7 +429,7 @@ impl Execute for MoveParagraphForward {
             state.cursor.col = max_col_normal(&state.lines, &state.cursor);
         } else {
             state.cursor.col = 0;
-        };
+        }
 
         if state.mode == EditorMode::Visual {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
