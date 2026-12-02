@@ -568,9 +568,11 @@ impl Execute for DeleteSelection {
 }
 
 pub(crate) fn delete_selection(state: &mut EditorState, selection: &Selection) -> Lines {
+    let deleted = selection.extract_from(&mut state.lines);
     state.cursor = selection.start();
+    state.cursor.row = state.cursor.row.min(state.lines.len().saturating_sub(1));
     state.clamp_column();
-    selection.extract_from(&mut state.lines)
+    deleted
 }
 
 /// Joins line below to the current line.
@@ -736,6 +738,18 @@ mod tests {
         DeleteSelection.execute(&mut state);
         // assert_eq!(state.cursor, Index2::new(0, 1));
         assert_eq!(state.lines, Lines::from("123."));
+    }
+
+    #[test]
+    fn test_delete_line_selection_of_trailing_lines() {
+        let mut state = EditorState::new(Lines::from("first\nsecond\nthird"));
+        let st = Index2::new(1, 0);
+        let en = Index2::new(2, 0);
+        state.selection = Some(Selection::new(st, en).line_mode());
+
+        DeleteSelection.execute(&mut state);
+        assert_eq!(state.lines, Lines::from("first"));
+        assert_eq!(state.cursor, Index2::new(0, 0));
     }
 
     #[test]

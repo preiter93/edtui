@@ -826,7 +826,7 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
         ),
         (
             KeyEventRegister::v(vec![KeyInput::new('x')]),
-            ChangeSelection.chain(SwitchMode(EditorMode::Normal)).into(),
+            DeleteSelection.chain(SwitchMode(EditorMode::Normal)).into(),
         ),
         // Select  the line
         (

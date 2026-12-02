@@ -12,6 +12,7 @@ use super::select::{DeleteInnerBetween, DeleteInnerBigWord, DeleteInnerWord};
 use super::Execute;
 use crate::clipboard::ClipboardTrait;
 use crate::{EditorMode, EditorState};
+use jagged::{index::RowIndex, Index2};
 
 /// Changes from the cursor to the end of the current word: deletes it and
 /// enters insert mode (Vim `cw`).
@@ -173,6 +174,11 @@ impl Execute for ChangeSelection {
             state.capture();
             let deleted = delete_selection(state, &selection);
             state.clip.set_text(deleted.into());
+            if selection.line_mode {
+                let row = selection.start().row;
+                state.lines.insert(RowIndex::new(row), vec![]);
+                state.cursor = Index2::new(row, 0);
+            }
         }
     }
 
@@ -184,7 +190,32 @@ impl Execute for ChangeSelection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Index2, Lines};
+    use crate::state::selection::Selection;
+    use crate::Lines;
+
+    #[test]
+    fn test_change_line_selection() {
+        let mut state = EditorState::new(Lines::from("first\nsecond\nthird"));
+        state.mode = EditorMode::Insert;
+        let selection = Selection::new(Index2::new(0, 0), Index2::new(1, 0)).line_mode();
+        state.selection = Some(selection);
+
+        ChangeSelection.execute(&mut state);
+        assert_eq!(state.lines, Lines::from("\nthird"));
+        assert_eq!(state.cursor, Index2::new(0, 0));
+    }
+
+    #[test]
+    fn test_change_line_selection_of_trailing_lines() {
+        let mut state = EditorState::new(Lines::from("first\nsecond\nthird"));
+        state.mode = EditorMode::Insert;
+        let selection = Selection::new(Index2::new(1, 0), Index2::new(2, 0)).line_mode();
+        state.selection = Some(selection);
+
+        ChangeSelection.execute(&mut state);
+        assert_eq!(state.lines, Lines::from("first\n"));
+        assert_eq!(state.cursor, Index2::new(1, 0));
+    }
 
     #[test]
     fn test_change_word_enters_insert_mode() {

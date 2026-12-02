@@ -89,6 +89,7 @@ impl Execute for PasteOverSelection {
             state.capture();
             state.clamp_column();
             let _ = delete_selection(state, &selection);
+            state.cursor.row = selection.start().row;
 
             // In single-line mode, replace newlines with spaces
             let text = state.clip.get_text();
