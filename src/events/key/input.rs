@@ -103,6 +103,7 @@ impl KeyInput {
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 #[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
 pub enum KeyCode {
+    None,
     Char(char),
     Up,
     Down,
@@ -143,7 +144,7 @@ impl From<crossterm::event::KeyCode> for KeyCode {
             CTKeyCode::End => KeyCode::End,
             CTKeyCode::PageUp => KeyCode::PageUp,
             CTKeyCode::PageDown => KeyCode::PageDown,
-            _ => unimplemented!(),
+            _ => KeyCode::None,
         }
     }
 }
