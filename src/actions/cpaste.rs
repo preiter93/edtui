@@ -89,7 +89,6 @@ impl Execute for PasteOverSelection {
             state.capture();
             state.clamp_column();
             let _ = delete_selection(state, &selection);
-            state.cursor.row = selection.start().row;
 
             // In single-line mode, replace newlines with spaces
             let text = state.clip.get_text();
@@ -98,7 +97,11 @@ impl Execute for PasteOverSelection {
             } else {
                 text
             };
-            insert_str(&mut state.lines, &mut state.cursor, &text);
+
+            if !text.is_empty() {
+                state.cursor.row = selection.start().row;
+                insert_str(&mut state.lines, &mut state.cursor, &text);
+            }
         }
     }
 
@@ -214,5 +217,18 @@ mod tests {
 
         assert_eq!(state.lines, Lines::from("Hello World!\n\n123."));
         assert_eq!(state.mode, EditorMode::Visual);
+    }
+
+    #[test]
+    fn test_paste_over_trailing_line_selection_empty_clipboard() {
+        let mut state = test_state();
+        state.set_clipboard(InternalClipboard::default());
+        state.mode = EditorMode::Visual;
+        state.selection = Some(Selection::new(Index2::new(1, 0), Index2::new(2, 0)).line_mode());
+
+        PasteOverSelection.execute(&mut state);
+
+        assert_eq!(state.lines, Lines::from("Hello World!"));
+        assert_eq!(state.cursor, Index2::new(0, 0));
     }
 }
