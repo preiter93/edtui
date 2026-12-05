@@ -1,9 +1,7 @@
 use jagged::index::RowIndex;
 
-use super::{delete::delete_selection, motion::CharacterClass, Execute};
-use crate::{
-    clipboard::ClipboardTrait, state::selection::Selection, EditorMode, EditorState, Index2, Lines,
-};
+use super::{motion::CharacterClass, Execute, MotionKind, Operator, OperatorMotion};
+use crate::{state::selection::Selection, EditorMode, EditorState, Index2, Lines};
 
 /// Selects text between specified delimiter characters.
 ///
@@ -35,6 +33,10 @@ impl Execute for SelectInnerBetween {
         ) {
             state.selection = Some(selection);
         }
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::TextObject)
     }
 }
 
@@ -80,6 +82,10 @@ impl Execute for SelectInnerWord {
         let start_class = CharacterClass::from(line.get(state.cursor.col));
 
         select_inner_motion(state, move |ch| CharacterClass::from(ch) != start_class);
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::TextObject)
     }
 }
 
@@ -146,18 +152,13 @@ fn select_between(
 
 /// Deletes the inner word under the cursor, leaving the editor in normal mode.
 /// This is the `diw` primitive.
+#[deprecated(note = "use `OperatorMotion::new(Operator::Delete, SelectInnerWord)`")]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteInnerWord;
 
 impl Execute for DeleteInnerWord {
     fn execute(&mut self, state: &mut EditorState) {
-        SelectInnerWord.execute(state);
-        if let Some(selection) = state.selection.take() {
-            state.capture();
-            let deleted = delete_selection(state, &selection);
-            state.clip.set_text(deleted.into());
-        }
-        state.mode = EditorMode::Normal;
+        OperatorMotion::new(Operator::Delete, SelectInnerWord).execute(state);
     }
 }
 
@@ -177,27 +178,29 @@ impl Execute for SelectInnerBigWord {
             (CharacterClass::from(ch) == CharacterClass::Whitespace) != start_is_whitespace
         });
     }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::TextObject)
+    }
 }
 
 /// Deletes the inner WORD under the cursor, leaving the editor in normal mode.
 /// This is the `diW` primitive.
+#[deprecated(note = "use `OperatorMotion::new(Operator::Delete, SelectInnerBigWord)`")]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteInnerBigWord;
 
 impl Execute for DeleteInnerBigWord {
     fn execute(&mut self, state: &mut EditorState) {
-        SelectInnerBigWord.execute(state);
-        if let Some(selection) = state.selection.take() {
-            state.capture();
-            let deleted = delete_selection(state, &selection);
-            state.clip.set_text(deleted.into());
-        }
-        state.mode = EditorMode::Normal;
+        OperatorMotion::new(Operator::Delete, SelectInnerBigWord).execute(state);
     }
 }
 
 /// Deletes the text between the given delimiters, leaving the editor in
 /// normal mode. This is the `di<delim>` primitive.
+#[deprecated(
+    note = "use `OperatorMotion::new(Operator::Delete, SelectInnerBetween::new(opening, closing))`"
+)]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteInnerBetween {
     opening: char,
@@ -213,13 +216,11 @@ impl DeleteInnerBetween {
 
 impl Execute for DeleteInnerBetween {
     fn execute(&mut self, state: &mut EditorState) {
-        SelectInnerBetween::new(self.opening, self.closing).execute(state);
-        if let Some(selection) = state.selection.take() {
-            state.capture();
-            let deleted = delete_selection(state, &selection);
-            state.clip.set_text(deleted.into());
-        }
-        state.mode = EditorMode::Normal;
+        OperatorMotion::new(
+            Operator::Delete,
+            SelectInnerBetween::new(self.opening, self.closing),
+        )
+        .execute(state);
     }
 }
 

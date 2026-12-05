@@ -122,7 +122,18 @@ impl Selection {
             return lines;
         }
 
-        lines.extract(self.start()..=self.end())
+        let (start, end) = (self.start(), self.end());
+        let rows_before = lines.len();
+        let includes_line_break = end.col >= lines.len_col(end.row).unwrap_or_default();
+        let extracted = lines.extract(start..=end);
+
+        // Extracting every character of a row removes the row, but without its
+        // line break the selection should leave an empty row behind.
+        let rows_removed = rows_before - lines.len();
+        if !includes_line_break && rows_removed > end.row - start.row {
+            lines.insert(RowIndex::new(start.row), vec![]);
+        }
+        extracted
     }
 
     /// Returns the start and end column of the selection in the given row.
@@ -205,6 +216,67 @@ mod tests {
         let selection = Selection::new(Index2::new(0, 5), Index2::new(1, 1));
 
         assert_eq!(selection.copy_from(&data), Lines::from("\nWo"));
+    }
+
+    #[test]
+    fn test_extract_from() {
+        struct Case {
+            name: &'static str,
+            text: &'static str,
+            start: Index2,
+            end: Index2,
+            want_left: &'static str,
+            want_extracted: &'static str,
+        }
+        let cases = [
+            Case {
+                name: "part of a row",
+                text: "hello",
+                start: Index2::new(0, 1),
+                end: Index2::new(0, 2),
+                want_left: "hlo",
+                want_extracted: "el",
+            },
+            Case {
+                name: "whole row keeps an empty row",
+                text: "a\nhello\nb",
+                start: Index2::new(1, 0),
+                end: Index2::new(1, 4),
+                want_left: "a\n\nb",
+                want_extracted: "hello",
+            },
+            Case {
+                name: "only row keeps an empty row",
+                text: "hello",
+                start: Index2::new(0, 0),
+                end: Index2::new(0, 4),
+                want_left: "",
+                want_extracted: "hello",
+            },
+            Case {
+                name: "whole rows across lines keep an empty row",
+                text: "hello\nworld\n!",
+                start: Index2::new(0, 0),
+                end: Index2::new(1, 4),
+                want_left: "\n!",
+                want_extracted: "hello\nworld",
+            },
+            Case {
+                name: "row with its line break is removed",
+                text: "hello\nworld",
+                start: Index2::new(0, 0),
+                end: Index2::new(0, 5),
+                want_left: "world",
+                want_extracted: "hello",
+            },
+        ];
+
+        for case in cases {
+            let mut lines = Lines::from(case.text);
+            let extracted = Selection::new(case.start, case.end).extract_from(&mut lines);
+            assert_eq!(lines.to_string(), case.want_left, "{}", case.name);
+            assert_eq!(extracted.to_string(), case.want_extracted, "{}", case.name);
+        }
     }
 
     #[test]

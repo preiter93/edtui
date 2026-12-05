@@ -1,12 +1,14 @@
 use jagged::index::RowIndex;
 
-use super::Execute;
+use super::{
+    motion::{word_class, CharacterClass},
+    operator::word_end,
+    Execute, FindForward, MoveBigWordForward, MoveBigWordForwardToEndOfWord,
+    MoveWordForwardToEndOfWord, Operator, OperatorMotion, TillForward,
+};
 use crate::{
-    actions::motion::{find_char_forward, CharacterClass},
     clipboard::ClipboardTrait,
-    helper::{
-        is_out_of_bounds, max_col_insert, max_col_normal, skip_whitespace, skip_whitespace_rev,
-    },
+    helper::{is_out_of_bounds, max_col_insert, max_col_normal, skip_whitespace_rev},
     state::selection::Selection,
     EditorMode, EditorState, Index2, Lines,
 };
@@ -30,17 +32,21 @@ impl Execute for RemoveChar {
             }
 
             let _ = lines.remove(*index);
-            index.col = index.col.min(
-                lines
-                    .len_col(index.row)
-                    .unwrap_or_default()
-                    .saturating_sub(1),
-            );
+            let len_col = lines.len_col(index.row).unwrap_or_default();
+            if index.col >= len_col {
+                // The last character of the line was removed.
+                index.col = len_col.saturating_sub(1);
+                return;
+            }
         }
     }
 
     fn is_repeatable(&self) -> bool {
         true
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
     }
 }
 
@@ -176,13 +182,9 @@ impl Execute for DeleteWordForward {
     }
 }
 
-fn delete_motion_forward<F>(
-    state: &mut EditorState,
-    mut should_continue: F,
-    skip_trailing_whitespace: bool,
-) where
-    F: FnMut(Option<&char>, Option<&char>) -> bool,
-{
+/// Deletes from cursor forward to the next word boundary, never crossing into
+/// the next line.
+fn delete_word_forward(state: &mut EditorState) {
     let mut start = state.cursor;
     let len_col = state.lines.len_col(start.row).unwrap_or_default();
 
@@ -198,22 +200,7 @@ fn delete_motion_forward<F>(
     start.col = start.col.min(max_col_normal(&state.lines, &start));
     state.cursor = start;
 
-    let start_char = state.lines.get(start);
-    let mut end = start;
-
-    for (ch, idx) in state.lines.iter().from(start) {
-        // Stop at the end of the current line
-        // A forward word delete must not cross into the next line.
-        if idx.row != start.row || !should_continue(start_char, ch) {
-            break;
-        }
-        end = idx;
-    }
-    end.col += 1;
-
-    if skip_trailing_whitespace {
-        skip_whitespace(&state.lines, &mut end);
-    }
+    let end = word_end(&state.lines, start, word_class, true);
     delete_range(&mut state.lines, start, end, &mut state.clip);
 
     state.cursor.col = state
@@ -222,29 +209,15 @@ fn delete_motion_forward<F>(
         .min(max_col_normal(&state.lines, &state.cursor));
 }
 
-/// Deletes from cursor forward to the next word boundary (Vim `dw`).
-fn delete_word_forward(state: &mut EditorState) {
-    delete_motion_forward(
-        state,
-        |a, b| CharacterClass::from(a) == CharacterClass::from(b),
-        true,
-    );
-}
-
 /// Deletes from cursor forward to the next WORD boundary (Vim `dW`).
 /// A WORD is any sequence of non-whitespace characters.
+#[deprecated(note = "use `OperatorMotion::new(Operator::Delete, MoveBigWordForward(count))`")]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteBigWordForward(pub usize);
 
 impl Execute for DeleteBigWordForward {
     fn execute(&mut self, state: &mut EditorState) {
-        if state.lines.is_empty() {
-            return;
-        }
-        state.capture();
-        for _ in 0..self.0 {
-            delete_big_word_forward(state);
-        }
+        OperatorMotion::new(Operator::Delete, MoveBigWordForward(self.0)).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -252,72 +225,33 @@ impl Execute for DeleteBigWordForward {
     }
 }
 
-fn delete_big_word_forward(state: &mut EditorState) {
-    delete_motion_forward(
-        state,
-        |a, b| {
-            let a_ws = CharacterClass::from(a) == CharacterClass::Whitespace;
-            let b_ws = CharacterClass::from(b) == CharacterClass::Whitespace;
-            a_ws == b_ws
-        },
-        true,
-    );
-}
-
 /// Deletes from the cursor to the end of the current word, without consuming
-/// trailing whitespace. This is the `cw` primitive, which in Vim behaves like
-/// `ce` rather than `dw`.
+/// trailing whitespace.
+#[deprecated(
+    note = "use `OperatorMotion::new(Operator::Delete, MoveWordForwardToEndOfWord(count))`"
+)]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteWordEnd(pub usize);
 
 impl Execute for DeleteWordEnd {
     fn execute(&mut self, state: &mut EditorState) {
-        if state.lines.is_empty() {
-            return;
-        }
-        state.capture();
-        for _ in 0..self.0 {
-            delete_word_end(state);
-        }
+        OperatorMotion::new(Operator::Delete, MoveWordForwardToEndOfWord(self.0)).execute(state);
     }
 }
 
-fn delete_word_end(state: &mut EditorState) {
-    delete_motion_forward(
-        state,
-        |a, b| CharacterClass::from(a) == CharacterClass::from(b),
-        false,
-    );
-}
-
 /// Deletes from the cursor to the end of the current WORD, without consuming
-/// trailing whitespace. This is the `cW` primitive, which in Vim behaves like
-/// `cE` rather than `dW`. A WORD is any sequence of non-whitespace characters.
+/// trailing whitespace. A WORD is any sequence of non-whitespace characters.
+#[deprecated(
+    note = "use `OperatorMotion::new(Operator::Delete, MoveBigWordForwardToEndOfWord(count))`"
+)]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteBigWordEnd(pub usize);
 
 impl Execute for DeleteBigWordEnd {
     fn execute(&mut self, state: &mut EditorState) {
-        if state.lines.is_empty() {
-            return;
-        }
-        state.capture();
-        for _ in 0..self.0 {
-            delete_big_word_end(state);
-        }
+        let motion = MoveBigWordForwardToEndOfWord(self.0);
+        OperatorMotion::new(Operator::Delete, motion).execute(state);
     }
-}
-
-fn delete_big_word_end(state: &mut EditorState) {
-    delete_motion_forward(
-        state,
-        |a, b| {
-            let a_ws = CharacterClass::from(a) == CharacterClass::Whitespace;
-            let b_ws = CharacterClass::from(b) == CharacterClass::Whitespace;
-            a_ws == b_ws
-        },
-        false,
-    );
 }
 
 /// Deletes from cursor backward to start of previous word (Emacs Alt+Backspace).
@@ -484,24 +418,13 @@ impl Execute for DeleteToEndOfLine {
 ///
 /// The target is `None` until the key handler supplies the next keystroke via
 /// [`Execute::char_arg`].
+#[deprecated(note = "use `OperatorMotion::new(Operator::Delete, FindForward(target))`")]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteFindForward(pub Option<char>);
 
 impl Execute for DeleteFindForward {
     fn execute(&mut self, state: &mut EditorState) {
-        let Some(target_char) = self.0 else {
-            return;
-        };
-        let Some(target) = find_char_forward(state, target_char) else {
-            return;
-        };
-        state.capture();
-        let Some(row) = state.lines.get_mut(RowIndex::new(state.cursor.row)) else {
-            return;
-        };
-        let deleted = row.drain(state.cursor.col..=target).collect();
-        state.clip.set_text(deleted);
-        state.clamp_column();
+        OperatorMotion::new(Operator::Delete, FindForward(self.0)).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -519,24 +442,13 @@ impl Execute for DeleteFindForward {
 ///
 /// The target is `None` until the key handler supplies the next keystroke via
 /// [`Execute::char_arg`].
+#[deprecated(note = "use `OperatorMotion::new(Operator::Delete, TillForward(target))`")]
 #[derive(Clone, Debug, Copy)]
 pub struct DeleteTillForward(pub Option<char>);
 
 impl Execute for DeleteTillForward {
     fn execute(&mut self, state: &mut EditorState) {
-        let Some(target_char) = self.0 else {
-            return;
-        };
-        let Some(target) = find_char_forward(state, target_char) else {
-            return;
-        };
-        state.capture();
-        let Some(row) = state.lines.get_mut(RowIndex::new(state.cursor.row)) else {
-            return;
-        };
-        let deleted = row.drain(state.cursor.col..target).collect();
-        state.clip.set_text(deleted);
-        state.clamp_column();
+        OperatorMotion::new(Operator::Delete, TillForward(self.0)).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
