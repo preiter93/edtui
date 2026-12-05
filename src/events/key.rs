@@ -3,8 +3,8 @@ pub(crate) mod input;
 
 use crate::actions::cpaste::PasteOverSelection;
 use crate::actions::delete::{
-    DeleteBigWordForward, DeleteCharForward, DeleteToEndOfLine, DeleteToFirstCharOfLine,
-    DeleteWordBackward, DeleteWordForward,
+    DeleteCharForward, DeleteToEndOfLine, DeleteToFirstCharOfLine, DeleteWordBackward,
+    DeleteWordForward,
 };
 use crate::actions::motion::{
     MoveHalfPageDown, MovePageDown, MovePageUp, MoveToFirstRow, MoveToLastRow,
@@ -13,17 +13,16 @@ use crate::actions::search::StartSearch;
 #[cfg(feature = "system-editor")]
 use crate::actions::OpenSystemEditor;
 use crate::actions::{
-    Action, AppendCharToSearch, AppendNewline, Chainable, ChangeBigWord, ChangeFindForward,
-    ChangeInnerBetween, ChangeInnerBigWord, ChangeInnerWord, ChangeSelection, ChangeTillForward,
-    ChangeWord, CopyLine, CopySelection, DeleteChar, DeleteFindForward, DeleteInnerBetween,
-    DeleteInnerBigWord, DeleteInnerWord, DeleteLine, DeleteSelection, DeleteTillForward, Execute,
-    FindFirst, FindForward, FindNext, FindPrevious, InsertChar, InsertNewline,
-    JoinLineWithLineBelow, LineBreak, MoveBackward, MoveDown, MoveForward, MoveHalfPageUp,
-    MoveParagraphBackward, MoveParagraphForward, MoveToEndOfLine, MoveToFirst,
+    Action, AppendCharToSearch, AppendNewline, Chainable, ChangeSelection, CopySelection,
+    DeleteChar, DeleteSelection, Execute, FindFirst, FindForward, FindNext, FindPrevious,
+    InsertChar, InsertNewline, JoinLineWithLineBelow, LineBreak, MoveBackward, MoveBigWordBackward,
+    MoveBigWordForward, MoveBigWordForwardToEndOfWord, MoveDown, MoveForward, MoveHalfPageUp,
+    MoveParagraphBackward, MoveParagraphForward, MoveToEndOfLine, MoveToFirst, MoveToLine,
     MoveToMatchinBracket, MoveToStartOfLine, MoveUp, MoveWordBackward, MoveWordForward,
-    MoveWordForwardToEndOfWord, Paste, PasteBefore, Redo, RemoveChar, RemoveCharFromSearch,
-    RepeatLastChange, SelectCurrentSearch, SelectInnerBetween, SelectInnerWord, SelectLine,
-    StopSearch, SwitchMode, TillForward, Undo,
+    MoveWordForwardToEndOfWord, Operator, OperatorMotion, Paste, PasteBefore, Redo, RemoveChar,
+    RemoveCharFromSearch, RepeatLastChange, SelectCurrentSearch, SelectInnerBetween,
+    SelectInnerBigWord, SelectInnerWord, SelectLine, StopSearch, SwitchMode, TillForward, Undo,
+    WholeLines,
 };
 use crate::events::KeyInput;
 use crate::{EditorMode, EditorState};
@@ -38,6 +37,8 @@ pub struct KeyEventHandler {
     /// An action awaiting a character argument (e.g. `f`/`t`/`df`/`dt`). The
     /// next keystroke is fed to it via [`Execute::char_arg`].
     pending_char: Option<Action>,
+    /// The count typed so far, e.g. the `3` in `3j`.
+    count: Count,
 }
 
 impl Default for KeyEventHandler {
@@ -55,6 +56,7 @@ impl KeyEventHandler {
             register,
             capture_on_insert,
             pending_char: None,
+            count: Count::default(),
         }
     }
 
@@ -67,6 +69,7 @@ impl KeyEventHandler {
             register,
             capture_on_insert: false,
             pending_char: None,
+            count: Count::default(),
         }
     }
 
@@ -79,6 +82,7 @@ impl KeyEventHandler {
             register,
             capture_on_insert: true,
             pending_char: None,
+            count: Count::default(),
         }
     }
 
@@ -352,6 +356,31 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
             KeyEventRegister::v(vec![KeyInput::new('b')]),
             MoveWordBackward(1).into(),
         ),
+        // Move one WORD forward/backward
+        (
+            KeyEventRegister::n(vec![KeyInput::shift('W')]),
+            MoveBigWordForward(1).into(),
+        ),
+        (
+            KeyEventRegister::v(vec![KeyInput::shift('W')]),
+            MoveBigWordForward(1).into(),
+        ),
+        (
+            KeyEventRegister::n(vec![KeyInput::shift('E')]),
+            MoveBigWordForwardToEndOfWord(1).into(),
+        ),
+        (
+            KeyEventRegister::v(vec![KeyInput::shift('E')]),
+            MoveBigWordForwardToEndOfWord(1).into(),
+        ),
+        (
+            KeyEventRegister::n(vec![KeyInput::shift('B')]),
+            MoveBigWordBackward(1).into(),
+        ),
+        (
+            KeyEventRegister::v(vec![KeyInput::shift('B')]),
+            MoveBigWordBackward(1).into(),
+        ),
         // Move cursor to start/first/last position
         (
             KeyEventRegister::n(vec![KeyInput::new('0')]),
@@ -471,11 +500,11 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
         ),
         (
             KeyEventRegister::n(vec![KeyInput::shift('G')]),
-            MoveToLastRow().into(),
+            MoveToLine(None).into(),
         ),
         (
             KeyEventRegister::v(vec![KeyInput::shift('G')]),
-            MoveToLastRow().into(),
+            MoveToLine(None).into(),
         ),
         // Move cursor to the next opening/closing bracket.
         (
@@ -559,48 +588,6 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
             KeyEventRegister::i(vec![KeyInput::ctrl('k')]),
             DeleteToEndOfLine.into(),
         ),
-        // Delete the current line
-        (
-            KeyEventRegister::n(vec![KeyInput::new('d'), KeyInput::new('d')]),
-            DeleteLine(1).into(),
-        ),
-        // Delete word forward
-        (
-            KeyEventRegister::n(vec![KeyInput::new('d'), KeyInput::new('w')]),
-            DeleteWordForward(1).into(),
-        ),
-        // Delete big WORD forward
-        (
-            KeyEventRegister::n(vec![KeyInput::new('d'), KeyInput::shift('W')]),
-            DeleteBigWordForward(1).into(),
-        ),
-        // Delete find/till the next character on the line (target read from next key)
-        (
-            KeyEventRegister::n(vec![KeyInput::new('d'), KeyInput::new('f')]),
-            DeleteFindForward(None).into(),
-        ),
-        (
-            KeyEventRegister::n(vec![KeyInput::new('d'), KeyInput::new('t')]),
-            DeleteTillForward(None).into(),
-        ),
-        // Delete inner word
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new('w'),
-            ]),
-            DeleteInnerWord.into(),
-        ),
-        // Delete inner big WORD
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::shift('W'),
-            ]),
-            DeleteInnerBigWord.into(),
-        ),
         // Delete from the cursor to the end of the line
         (
             KeyEventRegister::n(vec![KeyInput::shift('D')]),
@@ -653,172 +640,6 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
             KeyEventRegister::v(vec![KeyInput::new('i'), KeyInput::new(']')]),
             SelectInnerBetween::new('[', ']').into(),
         ),
-        // Change to the end of the word
-        (
-            KeyEventRegister::n(vec![KeyInput::new('c'), KeyInput::new('w')]),
-            ChangeWord(1).into(),
-        ),
-        // Change to the end of the big WORD
-        (
-            KeyEventRegister::n(vec![KeyInput::new('c'), KeyInput::shift('W')]),
-            ChangeBigWord(1).into(),
-        ),
-        // Change find/till the next character on the line (target read from next key)
-        (
-            KeyEventRegister::n(vec![KeyInput::new('c'), KeyInput::new('f')]),
-            ChangeFindForward(None).into(),
-        ),
-        (
-            KeyEventRegister::n(vec![KeyInput::new('c'), KeyInput::new('t')]),
-            ChangeTillForward(None).into(),
-        ),
-        // Change inner word
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new('w'),
-            ]),
-            ChangeInnerWord.into(),
-        ),
-        // Change inner big WORD
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::shift('W'),
-            ]),
-            ChangeInnerBigWord.into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new('"'),
-            ]),
-            ChangeInnerBetween::new('"', '"').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new('\''),
-            ]),
-            ChangeInnerBetween::new('\'', '\'').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new('('),
-            ]),
-            ChangeInnerBetween::new('(', ')').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new(')'),
-            ]),
-            ChangeInnerBetween::new('(', ')').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new('{'),
-            ]),
-            ChangeInnerBetween::new('{', '}').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new('}'),
-            ]),
-            ChangeInnerBetween::new('{', '}').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new('['),
-            ]),
-            ChangeInnerBetween::new('[', ']').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('c'),
-                KeyInput::new('i'),
-                KeyInput::new(']'),
-            ]),
-            ChangeInnerBetween::new('[', ']').into(),
-        ),
-        // Delete inner text between delimiters
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new('"'),
-            ]),
-            DeleteInnerBetween::new('"', '"').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new('\''),
-            ]),
-            DeleteInnerBetween::new('\'', '\'').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new('('),
-            ]),
-            DeleteInnerBetween::new('(', ')').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new(')'),
-            ]),
-            DeleteInnerBetween::new('(', ')').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new('{'),
-            ]),
-            DeleteInnerBetween::new('{', '}').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new('}'),
-            ]),
-            DeleteInnerBetween::new('{', '}').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new('['),
-            ]),
-            DeleteInnerBetween::new('[', ']').into(),
-        ),
-        (
-            KeyEventRegister::n(vec![
-                KeyInput::new('d'),
-                KeyInput::new('i'),
-                KeyInput::new(']'),
-            ]),
-            DeleteInnerBetween::new('[', ']').into(),
-        ),
         // Change selection
         (
             KeyEventRegister::v(vec![KeyInput::new('c')]),
@@ -847,10 +668,6 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
             KeyEventRegister::v(vec![KeyInput::new('y')]),
             CopySelection.chain(SwitchMode(EditorMode::Normal)).into(),
         ),
-        (
-            KeyEventRegister::n(vec![KeyInput::new('y'), KeyInput::new('y')]),
-            CopyLine.into(),
-        ),
         // Paste
         (KeyEventRegister::n(vec![KeyInput::new('p')]), Paste.into()),
         (
@@ -865,6 +682,8 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
         ),
     ]);
 
+    map.extend(operator_keybindings());
+
     // Open system editor (Ctrl+e in normal mode)
     #[cfg(feature = "system-editor")]
     map.insert(
@@ -873,6 +692,90 @@ fn vim_keybindings() -> HashMap<KeyEventRegister, Action> {
     );
 
     map
+}
+
+/// Combines each operator (`d`, `c`, `y`) with each motion and text object,
+/// e.g. `dw`, `c$`, `yiw`. Doubling an operator (`dd`, `cc`, `yy`) acts on
+/// whole lines.
+fn operator_keybindings() -> Vec<(KeyEventRegister, Action)> {
+    let operators = [
+        ('d', Operator::Delete),
+        ('c', Operator::Change),
+        ('y', Operator::Yank),
+    ];
+
+    let mut targets: Vec<(Vec<KeyInput>, Action)> = vec![
+        (vec![KeyInput::new('h')], MoveBackward(1).into()),
+        (vec![KeyInput::new('j')], MoveDown(1).into()),
+        (vec![KeyInput::new('k')], MoveUp(1).into()),
+        (vec![KeyInput::new('l')], MoveForward(1).into()),
+        (vec![KeyInput::new('w')], MoveWordForward(1).into()),
+        (vec![KeyInput::shift('W')], MoveBigWordForward(1).into()),
+        (
+            vec![KeyInput::new('e')],
+            MoveWordForwardToEndOfWord(1).into(),
+        ),
+        (
+            vec![KeyInput::shift('E')],
+            MoveBigWordForwardToEndOfWord(1).into(),
+        ),
+        (vec![KeyInput::new('b')], MoveWordBackward(1).into()),
+        (vec![KeyInput::shift('B')], MoveBigWordBackward(1).into()),
+        (vec![KeyInput::new('0')], MoveToStartOfLine().into()),
+        (vec![KeyInput::new('_')], MoveToFirst().into()),
+        (vec![KeyInput::new('$')], MoveToEndOfLine().into()),
+        (
+            vec![KeyInput::new('g'), KeyInput::new('g')],
+            MoveToFirstRow().into(),
+        ),
+        (vec![KeyInput::shift('G')], MoveToLine(None).into()),
+        (vec![KeyInput::new('%')], MoveToMatchinBracket().into()),
+        (vec![KeyInput::new('{')], MoveParagraphBackward().into()),
+        (vec![KeyInput::new('}')], MoveParagraphForward().into()),
+        (vec![KeyInput::new('f')], FindForward(None).into()),
+        (vec![KeyInput::new('t')], TillForward(None).into()),
+        (
+            vec![KeyInput::new('i'), KeyInput::new('w')],
+            SelectInnerWord.into(),
+        ),
+        (
+            vec![KeyInput::new('i'), KeyInput::shift('W')],
+            SelectInnerBigWord.into(),
+        ),
+    ];
+    let delimiters = [
+        ('"', '"', '"'),
+        ('\'', '\'', '\''),
+        ('(', '(', ')'),
+        (')', '(', ')'),
+        ('{', '{', '}'),
+        ('}', '{', '}'),
+        ('[', '[', ']'),
+        (']', '[', ']'),
+    ];
+    for (key, opening, closing) in delimiters {
+        targets.push((
+            vec![KeyInput::new('i'), KeyInput::new(key)],
+            SelectInnerBetween::new(opening, closing).into(),
+        ));
+    }
+
+    let mut bindings = Vec::new();
+    for (operator_key, operator) in operators {
+        bindings.push((
+            KeyEventRegister::n(vec![KeyInput::new(operator_key); 2]),
+            OperatorMotion::new(operator, WholeLines(1)).into(),
+        ));
+        for (target_keys, target) in &targets {
+            let mut keys = vec![KeyInput::new(operator_key)];
+            keys.extend(target_keys);
+            bindings.push((
+                KeyEventRegister::n(keys),
+                OperatorMotion::new(operator, target.clone()).into(),
+            ));
+        }
+    }
+    bindings
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1188,15 +1091,74 @@ impl KeyEventHandler {
             return;
         }
 
+        // Digits form a count in normal and visual mode. A leading `0` is
+        // still the motion to the start of the line.
+        if matches!(mode, EditorMode::Normal | EditorMode::Visual)
+            && key_input.modifiers == input::Modifiers::NONE
+        {
+            if let input::KeyCode::Char(c) = key_input.key {
+                if let Some(digit) = c.to_digit(10) {
+                    if digit != 0 || self.count.is_typing() {
+                        self.count.push_digit(digit as usize);
+                        return;
+                    }
+                }
+            }
+        }
+        self.count.finish();
+
         // Else lookup an action from the register. Actions that still need a
         // character argument are held back until the next keystroke.
         if let Some(mut action) = self.get(key_input, mode) {
+            if let Some(count) = self.count.take() {
+                action.set_count(count);
+            }
             if action.char_arg().is_some_and(|slot| slot.is_none()) {
                 self.pending_char = Some(action);
             } else {
                 state.execute_recorded(action);
             }
+        } else if self.lookup.is_empty() {
+            // The keys match no binding, so the count is dropped as well.
+            self.count = Count::default();
         }
+    }
+}
+
+/// A count typed before a command or before its motion. The counts in `2d3w`
+/// multiply, so it deletes six words.
+#[derive(Clone, Debug, Default)]
+struct Count {
+    /// The product of the counts typed before, like the `2` in `2d3w`.
+    finished: Option<usize>,
+    /// The count currently being typed.
+    typing: Option<usize>,
+}
+
+impl Count {
+    /// Keeps a mistyped count from running a command almost forever.
+    const MAX: usize = 999_999;
+
+    fn is_typing(&self) -> bool {
+        self.typing.is_some()
+    }
+
+    fn push_digit(&mut self, digit: usize) {
+        let typed = self.typing.unwrap_or(0) * 10 + digit;
+        self.typing = Some(typed.min(Self::MAX));
+    }
+
+    /// Ends the count being typed, e.g. when `d` follows the `2` in `2d3w`.
+    fn finish(&mut self) {
+        if let Some(typed) = self.typing.take() {
+            let total = self.finished.unwrap_or(1).saturating_mul(typed);
+            self.finished = Some(total.min(Self::MAX));
+        }
+    }
+
+    fn take(&mut self) -> Option<usize> {
+        self.finish();
+        self.finished.take()
     }
 }
 
@@ -1205,6 +1167,7 @@ mod tests {
     #[allow(deprecated)]
     use super::deprecated::KeyEvent;
     use super::*;
+    use crate::clipboard::ClipboardTrait;
 
     #[test]
     #[allow(deprecated)]
@@ -1717,5 +1680,617 @@ mod tests {
             assert_eq!(state.cursor.col, expected_col, "{name}");
             assert_eq!(state.lines.to_string(), expected_text, "{name}");
         }
+    }
+
+    /// Types `keys` into the handler: uppercase letters are sent with shift
+    /// and `\x1b` is the escape key.
+    fn type_keys(handler: &mut KeyEventHandler, state: &mut EditorState, keys: &str) {
+        for c in keys.chars() {
+            let input = match c {
+                '\x1b' => KeyInput::new(KeyCode::Esc),
+                c if c.is_ascii_uppercase() => KeyInput::shift(c),
+                c => KeyInput::new(c),
+            };
+            handler.on_event(input, state);
+        }
+    }
+
+    struct Case {
+        name: &'static str,
+        text: &'static str,
+        cursor: (usize, usize),
+        keys: &'static str,
+        want_text: &'static str,
+        want_cursor: (usize, usize),
+    }
+
+    fn run_cases(cases: &[Case]) {
+        use crate::{clipboard::InternalClipboard, Index2, Lines};
+
+        for case in cases {
+            let mut state = EditorState::new(Lines::from(case.text));
+            state.set_clipboard(InternalClipboard::default());
+            state.cursor = Index2::new(case.cursor.0, case.cursor.1);
+            let mut handler = KeyEventHandler::default();
+
+            type_keys(&mut handler, &mut state, case.keys);
+
+            let want_cursor = Index2::new(case.want_cursor.0, case.want_cursor.1);
+            assert_eq!(state.lines.to_string(), case.want_text, "{}", case.name);
+            assert_eq!(state.cursor, want_cursor, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn test_delete_with_motion() {
+        run_cases(&[
+            Case {
+                name: "dw deletes the word and its whitespace",
+                text: "hello world",
+                cursor: (0, 0),
+                keys: "dw",
+                want_text: "world",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "dw on the only word keeps the empty line",
+                text: "hello\nworld",
+                cursor: (0, 0),
+                keys: "dw",
+                want_text: "\nworld",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "dw stops at the end of the line",
+                text: "foo bar\nbaz",
+                cursor: (0, 4),
+                keys: "dw",
+                want_text: "foo \nbaz",
+                want_cursor: (0, 3),
+            },
+            Case {
+                name: "dw on an empty line deletes it",
+                text: "a\n\nb",
+                cursor: (1, 0),
+                keys: "dw",
+                want_text: "a\nb",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "dw deletes whitespace at the end of the line",
+                text: "foo  \nbar",
+                cursor: (0, 0),
+                keys: "dw",
+                want_text: "\nbar",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "db at the start of a line deletes the last word above",
+                text: "foo bar\nbaz",
+                cursor: (1, 0),
+                keys: "db",
+                want_text: "foo \nbaz",
+                want_cursor: (0, 3),
+            },
+            Case {
+                name: "db deletes back to the start of the word",
+                text: "hello world",
+                cursor: (0, 6),
+                keys: "db",
+                want_text: "world",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "de keeps the whitespace after the word",
+                text: "hello world",
+                cursor: (0, 0),
+                keys: "de",
+                want_text: " world",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "dW deletes the WORD",
+                text: "foo.bar baz",
+                cursor: (0, 0),
+                keys: "dW",
+                want_text: "baz",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "dB deletes back to the start of the WORD",
+                text: "foo.bar baz",
+                cursor: (0, 8),
+                keys: "dB",
+                want_text: "baz",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "dl deletes the last character of the line",
+                text: "hello",
+                cursor: (0, 4),
+                keys: "dl",
+                want_text: "hell",
+                want_cursor: (0, 3),
+            },
+            Case {
+                name: "dh deletes the character before the cursor",
+                text: "hello",
+                cursor: (0, 2),
+                keys: "dh",
+                want_text: "hllo",
+                want_cursor: (0, 1),
+            },
+            Case {
+                name: "d$ deletes to the end of the line",
+                text: "hello world",
+                cursor: (0, 3),
+                keys: "d$",
+                want_text: "hel",
+                want_cursor: (0, 2),
+            },
+            Case {
+                name: "d$ on an empty line does nothing",
+                text: "\na",
+                cursor: (0, 0),
+                keys: "d$",
+                want_text: "\na",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "d0 deletes to the start of the line",
+                text: "hello world",
+                cursor: (0, 3),
+                keys: "d0",
+                want_text: "lo world",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "d_ deletes to the first non-blank character",
+                text: "  hello",
+                cursor: (0, 4),
+                keys: "d_",
+                want_text: "  llo",
+                want_cursor: (0, 2),
+            },
+            Case {
+                name: "dj deletes the line and the one below",
+                text: "a\nb\nc\nd",
+                cursor: (1, 0),
+                keys: "dj",
+                want_text: "a\nd",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "dk deletes the line and the one above",
+                text: "a\nb\nc\nd",
+                cursor: (2, 0),
+                keys: "dk",
+                want_text: "a\nd",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "dj on the last line does nothing",
+                text: "a\nb",
+                cursor: (1, 0),
+                keys: "dj",
+                want_text: "a\nb",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "dG deletes to the last line",
+                text: "a\nb\nc",
+                cursor: (1, 0),
+                keys: "dG",
+                want_text: "a",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "dgg deletes to the first line",
+                text: "a\nb\nc",
+                cursor: (1, 0),
+                keys: "dgg",
+                want_text: "c",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "d} deletes the rest of the paragraph",
+                text: "a\n\nb\nc\n\nd",
+                cursor: (2, 0),
+                keys: "d}",
+                want_text: "a\n\n\nd",
+                want_cursor: (2, 0),
+            },
+            Case {
+                name: "d} in the last paragraph deletes to the end",
+                text: "x\n\na\nbc",
+                cursor: (2, 0),
+                keys: "d}",
+                want_text: "x\n\n",
+                want_cursor: (2, 0),
+            },
+            Case {
+                name: "d% deletes to the matching bracket",
+                text: "x(ab)y",
+                cursor: (0, 1),
+                keys: "d%",
+                want_text: "xy",
+                want_cursor: (0, 1),
+            },
+            Case {
+                name: "d% without a bracket does nothing",
+                text: "abc",
+                cursor: (0, 1),
+                keys: "d%",
+                want_text: "abc",
+                want_cursor: (0, 1),
+            },
+            Case {
+                name: "diw on the only word keeps the empty line",
+                text: "hello\nworld",
+                cursor: (0, 2),
+                keys: "diw",
+                want_text: "\nworld",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "di( deletes between the brackets",
+                text: "f(a, b)",
+                cursor: (0, 3),
+                keys: "di(",
+                want_text: "f()",
+                want_cursor: (0, 2),
+            },
+        ]);
+    }
+
+    #[test]
+    fn test_change_with_motion() {
+        run_cases(&[
+            Case {
+                name: "cw keeps the whitespace after the word",
+                text: "hello world",
+                cursor: (0, 0),
+                keys: "cwX\x1b",
+                want_text: "X world",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "cw on the last word appends at the end of the line",
+                text: "one two",
+                cursor: (0, 4),
+                keys: "cwX\x1b",
+                want_text: "one X",
+                want_cursor: (0, 4),
+            },
+            Case {
+                name: "c$ changes to the end of the line",
+                text: "hello world",
+                cursor: (0, 6),
+                keys: "c$X\x1b",
+                want_text: "hello X",
+                want_cursor: (0, 6),
+            },
+            Case {
+                name: "cc changes the whole line",
+                text: "a\nhello\nb",
+                cursor: (1, 2),
+                keys: "ccX\x1b",
+                want_text: "a\nX\nb",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "ciw on the only word keeps the line",
+                text: "hello\nworld",
+                cursor: (0, 2),
+                keys: "ciwX\x1b",
+                want_text: "X\nworld",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "ciw on an empty line enters insert mode",
+                text: "a\n\nb",
+                cursor: (1, 0),
+                keys: "ciwX\x1b",
+                want_text: "a\nX\nb",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "cw on an empty line keeps the line",
+                text: "a\n\nb",
+                cursor: (1, 0),
+                keys: "cwX\x1b",
+                want_text: "a\nX\nb",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "ci\" changes between the quotes",
+                text: "say \"hi\" now",
+                cursor: (0, 6),
+                keys: "ci\"X\x1b",
+                want_text: "say \"X\" now",
+                want_cursor: (0, 5),
+            },
+        ]);
+    }
+
+    #[test]
+    fn test_counts() {
+        run_cases(&[
+            Case {
+                name: "3j moves three lines down",
+                text: "a\nb\nc\nd\ne",
+                cursor: (0, 0),
+                keys: "3j",
+                want_text: "a\nb\nc\nd\ne",
+                want_cursor: (3, 0),
+            },
+            Case {
+                name: "a count with a zero moves ten columns",
+                text: "abcdefghijklmn",
+                cursor: (0, 0),
+                keys: "10l",
+                want_text: "abcdefghijklmn",
+                want_cursor: (0, 10),
+            },
+            Case {
+                name: "0 without a count moves to the start of the line",
+                text: "hello",
+                cursor: (0, 3),
+                keys: "0",
+                want_text: "hello",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "2w moves two words",
+                text: "one two three",
+                cursor: (0, 0),
+                keys: "2w",
+                want_text: "one two three",
+                want_cursor: (0, 8),
+            },
+            Case {
+                name: "3G moves to the third line",
+                text: "a\nb\nc\nd",
+                cursor: (0, 0),
+                keys: "3G",
+                want_text: "a\nb\nc\nd",
+                want_cursor: (2, 0),
+            },
+            Case {
+                name: "G without a count moves to the last line",
+                text: "a\nb\nc\nd",
+                cursor: (0, 0),
+                keys: "G",
+                want_text: "a\nb\nc\nd",
+                want_cursor: (3, 0),
+            },
+            Case {
+                name: "3x deletes three characters",
+                text: "hello",
+                cursor: (0, 0),
+                keys: "3x",
+                want_text: "lo",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "5x stops at the end of the line",
+                text: "abcdef",
+                cursor: (0, 3),
+                keys: "5x",
+                want_text: "abc",
+                want_cursor: (0, 2),
+            },
+            Case {
+                name: "the count applies to one command only",
+                text: "hello",
+                cursor: (0, 0),
+                keys: "2xx",
+                want_text: "lo",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "a key without a binding drops the count",
+                text: "a\nb\nc\nd",
+                cursor: (0, 0),
+                keys: "3\x1bj",
+                want_text: "a\nb\nc\nd",
+                want_cursor: (1, 0),
+            },
+            Case {
+                name: "a digit after f is the target, not a count",
+                text: "a1b2",
+                cursor: (0, 0),
+                keys: "f2",
+                want_text: "a1b2",
+                want_cursor: (0, 3),
+            },
+            Case {
+                name: "3dd deletes three lines",
+                text: "a\nb\nc\nd",
+                cursor: (0, 0),
+                keys: "3dd",
+                want_text: "d",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "d2w deletes two words",
+                text: "one two three",
+                cursor: (0, 0),
+                keys: "d2w",
+                want_text: "three",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "2dw deletes two words",
+                text: "one two three",
+                cursor: (0, 0),
+                keys: "2dw",
+                want_text: "three",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "2d3w multiplies the counts",
+                text: "a b c d e f g",
+                cursor: (0, 0),
+                keys: "2d3w",
+                want_text: "g",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "d2w continues on the next line",
+                text: "foo\nbar baz",
+                cursor: (0, 0),
+                keys: "d2w",
+                want_text: "baz",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "d3w past the end of the text deletes to the end",
+                text: "a b",
+                cursor: (0, 0),
+                keys: "d3w",
+                want_text: "",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "d2G deletes to the second line",
+                text: "a\nb\nc\nd",
+                cursor: (0, 0),
+                keys: "d2G",
+                want_text: "c\nd",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "c2w keeps the whitespace after the second word",
+                text: "one two three",
+                cursor: (0, 0),
+                keys: "c2wX\x1b",
+                want_text: "X three",
+                want_cursor: (0, 0),
+            },
+            Case {
+                name: "dot repeats the count",
+                text: "a b c d e",
+                cursor: (0, 0),
+                keys: "2dw.",
+                want_text: "e",
+                want_cursor: (0, 0),
+            },
+        ]);
+    }
+
+    #[test]
+    fn test_yank_with_motion() {
+        use crate::{clipboard::InternalClipboard, Index2, Lines};
+
+        struct YankCase {
+            name: &'static str,
+            text: &'static str,
+            cursor: (usize, usize),
+            keys: &'static str,
+            want_clipboard: &'static str,
+            want_cursor: (usize, usize),
+        }
+        let cases = [
+            YankCase {
+                name: "yw copies the word and its whitespace",
+                text: "hello world",
+                cursor: (0, 0),
+                keys: "yw",
+                want_clipboard: "hello ",
+                want_cursor: (0, 0),
+            },
+            YankCase {
+                name: "yb moves to the start of the copied text",
+                text: "hello world",
+                cursor: (0, 6),
+                keys: "yb",
+                want_clipboard: "hello ",
+                want_cursor: (0, 0),
+            },
+            YankCase {
+                name: "y$ copies to the end of the line",
+                text: "hello world",
+                cursor: (0, 6),
+                keys: "y$",
+                want_clipboard: "world",
+                want_cursor: (0, 6),
+            },
+            YankCase {
+                name: "yiw copies the inner word",
+                text: "foo bar",
+                cursor: (0, 5),
+                keys: "yiw",
+                want_clipboard: "bar",
+                want_cursor: (0, 4),
+            },
+            YankCase {
+                name: "yy copies the line",
+                text: "a\nhello",
+                cursor: (1, 2),
+                keys: "yy",
+                want_clipboard: "\nhello",
+                want_cursor: (1, 2),
+            },
+            YankCase {
+                name: "2yy copies two lines",
+                text: "a\nb\nc",
+                cursor: (0, 0),
+                keys: "2yy",
+                want_clipboard: "\na\nb",
+                want_cursor: (0, 0),
+            },
+            YankCase {
+                name: "yk copies the line above and moves to it",
+                text: "a\nb\nc",
+                cursor: (1, 0),
+                keys: "yk",
+                want_clipboard: "\na\nb",
+                want_cursor: (0, 0),
+            },
+        ];
+
+        for case in cases {
+            let mut state = EditorState::new(Lines::from(case.text));
+            state.set_clipboard(InternalClipboard::default());
+            state.cursor = Index2::new(case.cursor.0, case.cursor.1);
+            let mut handler = KeyEventHandler::default();
+
+            type_keys(&mut handler, &mut state, case.keys);
+
+            let want_cursor = Index2::new(case.want_cursor.0, case.want_cursor.1);
+            assert_eq!(state.lines.to_string(), case.text, "{}", case.name);
+            assert_eq!(state.clip.get_text(), case.want_clipboard, "{}", case.name);
+            assert_eq!(state.cursor, want_cursor, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn test_yank_is_not_repeated_by_dot() {
+        use crate::{clipboard::InternalClipboard, Lines};
+
+        let mut state = EditorState::new(Lines::from("a b c d"));
+        state.set_clipboard(InternalClipboard::default());
+        let mut handler = KeyEventHandler::default();
+
+        type_keys(&mut handler, &mut state, "dwyw.");
+
+        assert_eq!(state.lines.to_string(), "c d");
+    }
+
+    #[test]
+    fn test_visual_count_extends_selection() {
+        use crate::{Index2, Lines};
+
+        let mut state = EditorState::new(Lines::from("a\nb\nc\nd"));
+        let mut handler = KeyEventHandler::default();
+
+        type_keys(&mut handler, &mut state, "v2j");
+
+        assert_eq!(state.cursor, Index2::new(2, 0));
+        assert_eq!(
+            state.selection.map(|selection| selection.end),
+            Some(Index2::new(2, 0))
+        );
     }
 }

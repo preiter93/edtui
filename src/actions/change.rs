@@ -1,28 +1,27 @@
 //! Change actions.
 //!
-//! A "change" is a delete that leaves the editor in insert mode. Each change
-//! command delegates to the corresponding delete primitive and then switches to
-//! insert mode, mirroring Vim's `c` operator.
+//! A "change" is a delete that leaves the editor in insert mode, mirroring
+//! Vim's `c` operator. Changes over a motion or text object are done by
+//! [`OperatorMotion`] with [`Operator::Change`].
 
-use super::delete::{
-    delete_selection, DeleteBigWordEnd, DeleteFindForward, DeleteTillForward, DeleteWordEnd,
+use super::delete::delete_selection;
+use super::{
+    Execute, FindForward, MoveBigWordForward, MoveWordForward, Operator, OperatorMotion,
+    SelectInnerBetween, SelectInnerBigWord, SelectInnerWord, TillForward,
 };
-use super::motion::find_char_forward;
-use super::select::{DeleteInnerBetween, DeleteInnerBigWord, DeleteInnerWord};
-use super::Execute;
 use crate::clipboard::ClipboardTrait;
-use crate::{EditorMode, EditorState};
+use crate::EditorState;
 use jagged::{index::RowIndex, Index2};
 
 /// Changes from the cursor to the end of the current word: deletes it and
 /// enters insert mode (Vim `cw`).
+#[deprecated(note = "use `OperatorMotion::new(Operator::Change, MoveWordForward(count))`")]
 #[derive(Clone, Debug, Copy)]
 pub struct ChangeWord(pub usize);
 
 impl Execute for ChangeWord {
     fn execute(&mut self, state: &mut EditorState) {
-        DeleteWordEnd(self.0).execute(state);
-        state.mode = EditorMode::Insert;
+        OperatorMotion::new(Operator::Change, MoveWordForward(self.0)).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -32,13 +31,13 @@ impl Execute for ChangeWord {
 
 /// Changes from the cursor to the end of the current WORD: deletes it and
 /// enters insert mode (Vim `cW`).
+#[deprecated(note = "use `OperatorMotion::new(Operator::Change, MoveBigWordForward(count))`")]
 #[derive(Clone, Debug, Copy)]
 pub struct ChangeBigWord(pub usize);
 
 impl Execute for ChangeBigWord {
     fn execute(&mut self, state: &mut EditorState) {
-        DeleteBigWordEnd(self.0).execute(state);
-        state.mode = EditorMode::Insert;
+        OperatorMotion::new(Operator::Change, MoveBigWordForward(self.0)).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -48,13 +47,13 @@ impl Execute for ChangeBigWord {
 
 /// Changes the inner word under the cursor: deletes it and enters insert mode.
 /// This is the `ciw` primitive.
+#[deprecated(note = "use `OperatorMotion::new(Operator::Change, SelectInnerWord)`")]
 #[derive(Clone, Debug, Copy)]
 pub struct ChangeInnerWord;
 
 impl Execute for ChangeInnerWord {
     fn execute(&mut self, state: &mut EditorState) {
-        DeleteInnerWord.execute(state);
-        state.mode = EditorMode::Insert;
+        OperatorMotion::new(Operator::Change, SelectInnerWord).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -68,19 +67,13 @@ impl Execute for ChangeInnerWord {
 ///
 /// The target is `None` until the key handler supplies the next keystroke via
 /// [`Execute::char_arg`].
+#[deprecated(note = "use `OperatorMotion::new(Operator::Change, FindForward(target))`")]
 #[derive(Clone, Debug, Copy)]
 pub struct ChangeFindForward(pub Option<char>);
 
 impl Execute for ChangeFindForward {
     fn execute(&mut self, state: &mut EditorState) {
-        let Some(target) = self.0 else {
-            return;
-        };
-        if find_char_forward(state, target).is_none() {
-            return;
-        }
-        DeleteFindForward(self.0).execute(state);
-        state.mode = EditorMode::Insert;
+        OperatorMotion::new(Operator::Change, FindForward(self.0)).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -98,19 +91,13 @@ impl Execute for ChangeFindForward {
 ///
 /// The target is `None` until the key handler supplies the next keystroke via
 /// [`Execute::char_arg`].
+#[deprecated(note = "use `OperatorMotion::new(Operator::Change, TillForward(target))`")]
 #[derive(Clone, Debug, Copy)]
 pub struct ChangeTillForward(pub Option<char>);
 
 impl Execute for ChangeTillForward {
     fn execute(&mut self, state: &mut EditorState) {
-        let Some(target) = self.0 else {
-            return;
-        };
-        if find_char_forward(state, target).is_none() {
-            return;
-        }
-        DeleteTillForward(self.0).execute(state);
-        state.mode = EditorMode::Insert;
+        OperatorMotion::new(Operator::Change, TillForward(self.0)).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -124,13 +111,13 @@ impl Execute for ChangeTillForward {
 
 /// Changes the inner WORD under the cursor: deletes it and enters insert mode.
 /// This is the `ciW` primitive.
+#[deprecated(note = "use `OperatorMotion::new(Operator::Change, SelectInnerBigWord)`")]
 #[derive(Clone, Debug, Copy)]
 pub struct ChangeInnerBigWord;
 
 impl Execute for ChangeInnerBigWord {
     fn execute(&mut self, state: &mut EditorState) {
-        DeleteInnerBigWord.execute(state);
-        state.mode = EditorMode::Insert;
+        OperatorMotion::new(Operator::Change, SelectInnerBigWord).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -140,6 +127,9 @@ impl Execute for ChangeInnerBigWord {
 
 /// Changes the text between the given delimiters: deletes the inner content and
 /// enters insert mode. This is the `ci<delim>` primitive.
+#[deprecated(
+    note = "use `OperatorMotion::new(Operator::Change, SelectInnerBetween::new(opening, closing))`"
+)]
 #[derive(Clone, Debug, Copy)]
 pub struct ChangeInnerBetween {
     opening: char,
@@ -155,8 +145,8 @@ impl ChangeInnerBetween {
 
 impl Execute for ChangeInnerBetween {
     fn execute(&mut self, state: &mut EditorState) {
-        DeleteInnerBetween::new(self.opening, self.closing).execute(state);
-        state.mode = EditorMode::Insert;
+        let target = SelectInnerBetween::new(self.opening, self.closing);
+        OperatorMotion::new(Operator::Change, target).execute(state);
     }
 
     fn is_repeatable(&self) -> bool {
@@ -191,7 +181,7 @@ impl Execute for ChangeSelection {
 mod tests {
     use super::*;
     use crate::state::selection::Selection;
-    use crate::Lines;
+    use crate::{EditorMode, Lines};
 
     #[test]
     fn test_change_line_selection() {

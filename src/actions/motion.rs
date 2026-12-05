@@ -6,7 +6,7 @@ use crate::{
 };
 use jagged::Index2;
 
-use super::Execute;
+use super::{Execute, MotionKind};
 use crate::{
     helper::{max_col, max_col_normal, skip_whitespace, skip_whitespace_rev},
     EditorMode, EditorState,
@@ -26,6 +26,14 @@ impl Execute for MoveForward {
         if state.mode == EditorMode::Visual {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
     }
 }
 
@@ -48,6 +56,14 @@ impl Execute for MoveBackward {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
+    }
 }
 
 #[derive(Clone, Debug, Copy)]
@@ -64,6 +80,15 @@ impl Execute for MoveUp {
         if state.mode == EditorMode::Visual {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
+    }
+
+    fn motion_kind(&self, state: &EditorState) -> Option<MotionKind> {
+        let can_move = state.cursor.row > 0;
+        can_move.then_some(MotionKind::Linewise)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
     }
 }
 
@@ -82,6 +107,54 @@ impl Execute for MoveDown {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+
+    fn motion_kind(&self, state: &EditorState) -> Option<MotionKind> {
+        let can_move = state.cursor.row + 1 < state.lines.len();
+        can_move.then_some(MotionKind::Linewise)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
+    }
+}
+
+/// Decides which characters belong to the same word.
+pub(crate) type Classify = fn(Option<&char>) -> CharacterClass;
+
+/// Classifies characters for word motions.
+pub(crate) fn word_class(ch: Option<&char>) -> CharacterClass {
+    CharacterClass::from(ch)
+}
+
+/// Classifies characters for WORD motions, where any run of non-whitespace
+/// characters is a single WORD.
+pub(crate) fn big_word_class(ch: Option<&char>) -> CharacterClass {
+    match CharacterClass::from(ch) {
+        CharacterClass::Whitespace => CharacterClass::Whitespace,
+        _ if ch.is_some() => CharacterClass::Alphanumeric,
+        _ => CharacterClass::Unknown,
+    }
+}
+
+fn move_by_words(
+    state: &mut EditorState,
+    count: usize,
+    classify: Classify,
+    step: fn(&mut EditorState, Classify),
+) {
+    if state.lines.is_empty() {
+        return;
+    }
+
+    state.clamp_column();
+
+    for _ in 0..count {
+        step(state, classify);
+    }
+
+    if state.mode == EditorMode::Visual {
+        set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
+    }
 }
 
 /// Move one word forward. Breaks on the first character that is not of
@@ -92,24 +165,39 @@ pub struct MoveWordForward(pub usize);
 
 impl Execute for MoveWordForward {
     fn execute(&mut self, state: &mut EditorState) {
-        if state.lines.is_empty() {
-            return;
-        }
+        move_by_words(state, self.0, word_class, move_word_forward);
+    }
 
-        state.clamp_column();
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
 
-        for _ in 0..self.0 {
-            move_word_forward(state);
-        }
-
-        if state.mode == EditorMode::Visual {
-            set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
-        }
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
     }
 }
 
-fn move_word_forward(state: &mut EditorState) {
-    let start_char_class = CharacterClass::from(state.lines.get(state.cursor));
+/// Move one WORD forward (Vim `W`). A WORD is any sequence of
+/// non-whitespace characters.
+#[derive(Clone, Debug, Copy)]
+pub struct MoveBigWordForward(pub usize);
+
+impl Execute for MoveBigWordForward {
+    fn execute(&mut self, state: &mut EditorState) {
+        move_by_words(state, self.0, big_word_class, move_word_forward);
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
+    }
+}
+
+fn move_word_forward(state: &mut EditorState, classify: Classify) {
+    let start_char_class = classify(state.lines.get(state.cursor));
 
     let start_index = match (
         state.lines.is_last_col(state.cursor),
@@ -124,7 +212,7 @@ fn move_word_forward(state: &mut EditorState) {
     };
 
     for (next_char, index) in state.lines.iter().from(start_index) {
-        if CharacterClass::from(next_char) != start_char_class {
+        if classify(next_char) != start_char_class {
             state.cursor = index;
             skip_whitespace(&state.lines, &mut state.cursor);
             return;
@@ -138,25 +226,45 @@ fn move_word_forward(state: &mut EditorState) {
 /// Move one word forward to the end of the word.
 #[derive(Clone, Debug, Copy)]
 pub struct MoveWordForwardToEndOfWord(pub usize);
+
 impl Execute for MoveWordForwardToEndOfWord {
     fn execute(&mut self, state: &mut EditorState) {
-        if state.lines.is_empty() {
-            return;
-        }
+        move_by_words(state, self.0, word_class, move_word_forward_to_end_of_word);
+    }
 
-        state.clamp_column();
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Inclusive)
+    }
 
-        for _ in 0..self.0 {
-            move_word_forward_to_end_of_word(state);
-        }
-
-        if state.mode == EditorMode::Visual {
-            set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
-        }
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
     }
 }
 
-fn move_word_forward_to_end_of_word(state: &mut EditorState) {
+/// Move one WORD forward to the end of the WORD (Vim `E`).
+#[derive(Clone, Debug, Copy)]
+pub struct MoveBigWordForwardToEndOfWord(pub usize);
+
+impl Execute for MoveBigWordForwardToEndOfWord {
+    fn execute(&mut self, state: &mut EditorState) {
+        move_by_words(
+            state,
+            self.0,
+            big_word_class,
+            move_word_forward_to_end_of_word,
+        );
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Inclusive)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
+    }
+}
+
+fn move_word_forward_to_end_of_word(state: &mut EditorState, classify: Classify) {
     let mut start_index = match (
         state.lines.is_last_col(state.cursor),
         state.lines.is_last_row(state.cursor),
@@ -167,11 +275,11 @@ fn move_word_forward_to_end_of_word(state: &mut EditorState) {
     };
     skip_empty_lines(&state.lines, &mut start_index.row);
     skip_whitespace(&state.lines, &mut start_index);
-    let start_char_class = CharacterClass::from(state.lines.get(start_index));
+    let start_char_class = classify(state.lines.get(start_index));
 
     for (next_char, index) in state.lines.iter().from(start_index) {
         // Break loop if characters don't belong to the same class
-        if CharacterClass::from(next_char) != start_char_class {
+        if classify(next_char) != start_char_class {
             break;
         }
         state.cursor = index;
@@ -191,40 +299,55 @@ pub struct MoveWordBackward(pub usize);
 
 impl Execute for MoveWordBackward {
     fn execute(&mut self, state: &mut EditorState) {
-        if state.lines.is_empty() {
-            return;
-        }
+        move_by_words(state, self.0, word_class, move_word_backward);
+    }
 
-        let max_col = max_col(&state.lines, &state.cursor, state.mode);
-        if state.cursor.col > max_col {
-            state.cursor.col = max_col;
-        }
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
 
-        for _ in 0..self.0 {
-            move_word_backward(state);
-        }
-
-        if state.mode == EditorMode::Visual {
-            set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
-        }
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
     }
 }
 
-fn move_word_backward(state: &mut EditorState) {
+/// Move one WORD backward (Vim `B`).
+#[derive(Clone, Debug, Copy)]
+pub struct MoveBigWordBackward(pub usize);
+
+impl Execute for MoveBigWordBackward {
+    fn execute(&mut self, state: &mut EditorState) {
+        move_by_words(state, self.0, big_word_class, move_word_backward);
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = count;
+    }
+}
+
+fn move_word_backward(state: &mut EditorState, classify: Classify) {
     let mut start_index = state.cursor;
     if start_index.row == 0 && start_index.col == 0 {
         return;
     }
 
     if start_index.col == 0 {
-        state.cursor.row = start_index.row.saturating_sub(1);
-        state.cursor.col = state.lines.last_col_index(state.cursor.row);
-        return;
+        // Continue on the line above, stopping on it if it is empty.
+        let row = start_index.row - 1;
+        start_index = Index2::new(row, state.lines.last_col_index(row));
+        if state.lines.is_empty_row(row).unwrap_or(true) {
+            state.cursor = start_index;
+            return;
+        }
+    } else {
+        start_index.col -= 1;
     }
-
-    start_index.col = start_index.col.saturating_sub(1);
     skip_whitespace_rev(&state.lines, &mut start_index);
-    let start_char_class = CharacterClass::from(state.lines.get(start_index));
+    let start_char_class = classify(state.lines.get(start_index));
 
     for (next_char, i) in state.lines.iter().from(start_index).rev() {
         // Break loop if it reaches the start of the line
@@ -233,7 +356,7 @@ fn move_word_backward(state: &mut EditorState) {
             break;
         }
         // Break loop if characters don't belong to the same class
-        if CharacterClass::from(next_char) != start_char_class {
+        if classify(next_char) != start_char_class {
             break;
         }
         start_index = i;
@@ -254,6 +377,10 @@ impl Execute for MoveToStartOfLine {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
 }
 // move to the first non-whitespace character in the line.
 #[derive(Clone, Debug, Copy)]
@@ -267,6 +394,10 @@ impl Execute for MoveToFirst {
         if state.mode == EditorMode::Visual {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
     }
 }
 
@@ -282,6 +413,10 @@ impl Execute for MoveToEndOfLine {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Inclusive)
+    }
 }
 
 // Move the cursor to the start of the buffer.
@@ -296,6 +431,10 @@ impl Execute for MoveToFirstRow {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Linewise)
+    }
 }
 
 // Move the cursor to the end of the buffer.
@@ -309,6 +448,36 @@ impl Execute for MoveToLastRow {
         if state.mode == EditorMode::Visual {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Linewise)
+    }
+}
+
+/// Move the cursor to a line, counted from one (Vim `{count}G`). Moves to
+/// the last line if no line is given.
+#[derive(Clone, Debug, Copy)]
+pub struct MoveToLine(pub Option<usize>);
+
+impl Execute for MoveToLine {
+    fn execute(&mut self, state: &mut EditorState) {
+        let last_row = state.lines.len().saturating_sub(1);
+        state.cursor.row = self
+            .0
+            .map_or(last_row, |line| line.saturating_sub(1).min(last_row));
+
+        if state.mode == EditorMode::Visual {
+            set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
+        }
+    }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Linewise)
+    }
+
+    fn set_count(&mut self, count: usize) {
+        self.0 = Some(count);
     }
 }
 
@@ -326,6 +495,12 @@ impl Execute for MoveToMatchinBracket {
                 set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
             }
         }
+    }
+
+    fn motion_kind(&self, state: &EditorState) -> Option<MotionKind> {
+        let max_col = max_col_normal(&state.lines, &state.cursor);
+        let index = Index2::new(state.cursor.row, state.cursor.col.min(max_col));
+        find_matching_bracket(&state.lines, index).map(|_| MotionKind::Inclusive)
     }
 }
 
@@ -411,19 +586,7 @@ pub struct MoveParagraphForward();
 
 impl Execute for MoveParagraphForward {
     fn execute(&mut self, state: &mut EditorState) {
-        let last = state.lines.last_row_index();
-        let mut row = state.cursor.row;
-
-        if !state.lines.is_last_row(state.cursor) {
-            while row < last && state.lines.is_empty_row(row).unwrap_or(true) {
-                row += 1;
-            }
-            while row < last && !state.lines.is_empty_row(row).unwrap_or(true) {
-                row += 1;
-            }
-
-            state.cursor.row = row;
-        }
+        state.cursor.row = paragraph_forward_row(state);
 
         if state.lines.is_last_row(state.cursor) {
             state.cursor.col = max_col_normal(&state.lines, &state.cursor);
@@ -435,6 +598,32 @@ impl Execute for MoveParagraphForward {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+
+    fn motion_kind(&self, state: &EditorState) -> Option<MotionKind> {
+        // Without a blank line below, `}` moves onto the last character of the
+        // buffer, which an operator includes.
+        let row = paragraph_forward_row(state);
+        let is_last_row = row == state.lines.last_row_index();
+        if is_last_row && !state.lines.is_empty_row(row).unwrap_or(true) {
+            return Some(MotionKind::Inclusive);
+        }
+        Some(MotionKind::Exclusive)
+    }
+}
+
+fn paragraph_forward_row(state: &EditorState) -> usize {
+    let last = state.lines.last_row_index();
+    let mut row = state.cursor.row;
+    if state.lines.is_last_row(state.cursor) {
+        return row;
+    }
+    while row < last && state.lines.is_empty_row(row).unwrap_or(true) {
+        row += 1;
+    }
+    while row < last && !state.lines.is_empty_row(row).unwrap_or(true) {
+        row += 1;
+    }
+    row
 }
 
 /// Move to the previous paragraph boundary (Vim `{`).
@@ -462,6 +651,10 @@ impl Execute for MoveParagraphBackward {
             set_selection_with_lines(&mut state.selection, state.cursor, &state.lines);
         }
     }
+
+    fn motion_kind(&self, _: &EditorState) -> Option<MotionKind> {
+        Some(MotionKind::Exclusive)
+    }
 }
 
 /// Moves the cursor to the next occurrence of a character to the right on the
@@ -487,6 +680,11 @@ impl Execute for FindForward {
 
     fn char_arg(&mut self) -> Option<&mut Option<char>> {
         Some(&mut self.0)
+    }
+
+    fn motion_kind(&self, state: &EditorState) -> Option<MotionKind> {
+        let target = self.0?;
+        find_char_forward(state, target).map(|_| MotionKind::Inclusive)
     }
 }
 
@@ -514,6 +712,11 @@ impl Execute for TillForward {
 
     fn char_arg(&mut self) -> Option<&mut Option<char>> {
         Some(&mut self.0)
+    }
+
+    fn motion_kind(&self, state: &EditorState) -> Option<MotionKind> {
+        let target = self.0?;
+        find_char_forward(state, target).map(|_| MotionKind::Inclusive)
     }
 }
 
