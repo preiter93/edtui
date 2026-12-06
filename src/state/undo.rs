@@ -46,7 +46,9 @@ pub(crate) struct UndoState {
 }
 
 impl EditorState {
-    pub(crate) fn capture(&mut self) {
+    /// Saves the current text and cursor so a later [`EditorState::undo`]
+    /// restores them. Call it before changing `lines` directly.
+    pub fn capture(&mut self) {
         let editor_state = UndoState {
             lines: self.lines.clone(),
             cursor: self.cursor,
