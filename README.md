@@ -221,9 +221,9 @@ falling back to a platform-specific default if neither is set.
 | `i`                       | Enter Insert mode                                        |
 | `v`                       | Enter Visual mode                                        |
 | `h`, `j`, `k`, `l`        | Navigate left, down, up, and right                       |
-| `w`                       | Move forward to the start of a word                      |
-| `e`                       | Move forward to the end of a word                        |
-| `b`                       | Move backward to the start of a word                     |
+| `w`, `W`                  | Move forward to the start of a word/WORD                 |
+| `e`, `E`                  | Move forward to the end of a word/WORD                   |
+| `b`, `B`                  | Move backward to the start of a word/WORD                |
 | `f` + `<char>`            | Move to the next occurrence of `<char>` on the line      |
 | `t` + `<char>`            | Move just before the next occurrence of `<char>`         |
 | `ctrl+d`                  | Jump a half page down                                    |
@@ -237,7 +237,8 @@ falling back to a platform-specific default if neither is set.
 | `_`                       | Move cursor to first non-blank character                 |
 | `$`                       | Move cursor to end of line                               |
 | `gg`                      | Move cursor to the first row                             |
-| `G `                      | Move cursor to the last row                              |
+| `G`                       | Move cursor to the last row                              |
+| `<count>G`                | Move cursor to row `<count>`                             |
 | `%`                       | Move cursor to closing/opening bracket                   |
 | `{,}`                     | Move cursor to next/previous paragraph                   |
 | `a`                       | Append after the cursor                                  |
@@ -246,34 +247,42 @@ falling back to a platform-specific default if neither is set.
 | `O`                       | Add a new line above and enter Insert mode               |
 | `J`                       | Join current line with the line below                    |
 | `d`                       | Delete the selection (Visual mode)                       |
-| `dd`                      | Delete the current line                                  |
-| `dw`                      | Delete word forward                                      |
-| `dW`                      | Delete WORD forward (whitespace-delimited)               |
-| `diw`                     | Delete inner word                                        |
-| `diW`                     | Delete inner WORD (whitespace-delimited)                 |
-| `df` + `<char>`           | Delete up to and including the next `<char>` on the line |
-| `dt` + `<char>`           | Delete up to (but not including) the next `<char>`       |
-| `cw`                      | Change to the end of the word                            |
-| `cW`                      | Change to the end of the WORD (whitespace-delimited)     |
-| `cf` + `<char>`           | Change up to and including the next `<char>` on the line |
-| `ct` + `<char>`           | Change up to (but not including) the next `<char>`       |
 | `D`                       | Delete to the end of the line                            |
 | `viw`                     | Select between word.                                     |
-| `ciw`                     | Change between word.                                     |
-| `ciW`                     | Change between WORD (whitespace-delimited)               |
 | `vi` + `", ', (, [ or {`  | Select between delimiter `", ', (, [ or {`               |
-| `di` + `", ', (, [ or {`  | Delete between delimiter `", ', (, [ or {`               |
-| `ci` + `", ', (, [ or {`  | Change between delimiter `", ', (, [ or {`               |
 | `.`                       | Repeat the last change                                   |
 | `u`                       | Undo the last change                                     |
 | `r`                       | Redo the last undone action                              |
 | `y`                       | Copy the selected text in visual mode                    |
-| `yy`                      | Copy the current line in normal mode                     |
 | `p`                       | Paste the copied text after the cursor                   |
 | `P`                       | Paste the copied text before the cursor                  |
 | `Home`                    | Move cursor to start of line                             |
 | `End`                     | Move cursor to end of line                               |
 | `ctrl+e`                  | Open in system editor (requires `system-editor` feature) |
+
+##### Operators:
+
+The operators `d` (delete), `c` (change) and `y` (copy) act on the text a motion
+or text object covers, e.g. `dw`, `c$`, `yiw`, `dj`, `dG` or `ct)`.
+Doubling an operator (`dd`, `cc`, `yy`) acts on the current line.
+
+| Motion or text object               | Covers                                                   |
+|-------------------------------------|----------------------------------------------------------|
+| `h`, `l`                            | The character before/under the cursor                    |
+| `j`, `k`                            | The current line and the line below/above                |
+| `w`, `W`, `e`, `E`, `b`, `B`        | Words and WORDs, as in the motions above                 |
+| `0`, `_`, `$`                       | To the start, first non-blank or end of the line         |
+| `gg`, `G`                           | Whole lines to the first/last row                        |
+| `{`, `}`, `%`                       | To the paragraph boundary or matching bracket            |
+| `f`, `t` + `<char>`                 | Up to and including/before the next `<char>`             |
+| `iw`, `iW`                          | The inner word/WORD                                      |
+| `i` + `", ', (, ), [, ], { or }`    | The text between the delimiters                          |
+
+##### Counts:
+
+A count before a motion or command repeats it, e.g. `3j`, `5w`, `3x` or `2dd`.
+Counts also go before the motion of an operator (`d3w`), and two counts
+multiply (`2d3w` deletes six words). Counts work in Normal and Visual mode.
 
 ##### Insert Mode:
 

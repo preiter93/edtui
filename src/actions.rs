@@ -1,9 +1,13 @@
 //! Editor actions such as move, insert, delete
+// The deprecated actions are still part of the `Action` enum and delegate to
+// the operator implementation.
+#![allow(deprecated)]
 pub mod change;
 pub mod cpaste;
 pub mod delete;
 pub mod insert;
 pub mod motion;
+pub mod operator;
 pub mod search;
 pub mod select;
 #[cfg(feature = "system-editor")]
@@ -29,11 +33,13 @@ pub use self::delete::{
 };
 pub use self::insert::{AppendNewline, InsertChar, InsertNewline, LineBreak};
 pub use self::motion::{
-    FindForward, MoveBackward, MoveDown, MoveForward, MoveHalfPageDown, MoveHalfPageUp,
+    FindForward, MoveBackward, MoveBigWordBackward, MoveBigWordForward,
+    MoveBigWordForwardToEndOfWord, MoveDown, MoveForward, MoveHalfPageDown, MoveHalfPageUp,
     MovePageDown, MovePageUp, MoveParagraphBackward, MoveParagraphForward, MoveToEndOfLine,
-    MoveToFirst, MoveToMatchinBracket, MoveToStartOfLine, MoveUp, MoveWordBackward,
+    MoveToFirst, MoveToLine, MoveToMatchinBracket, MoveToStartOfLine, MoveUp, MoveWordBackward,
     MoveWordForward, MoveWordForwardToEndOfWord, TillForward,
 };
+pub use self::operator::{MotionKind, Operator, OperatorMotion, WholeLines};
 use self::search::StartSearch;
 pub use self::search::{
     AppendCharToSearch, FindFirst, FindNext, FindPrevious, RemoveCharFromSearch,
@@ -55,11 +61,15 @@ pub enum Action {
     MoveWordForward(MoveWordForward),
     MoveWordForwardToEndOfWord(MoveWordForwardToEndOfWord),
     MoveWordBackward(MoveWordBackward),
+    MoveBigWordForward(MoveBigWordForward),
+    MoveBigWordForwardToEndOfWord(MoveBigWordForwardToEndOfWord),
+    MoveBigWordBackward(MoveBigWordBackward),
     MoveToStartOfLine(MoveToStartOfLine),
     MoveToFirst(MoveToFirst),
     MoveToEndOfLine(MoveToEndOfLine),
     MoveToFirstRow(MoveToFirstRow),
     MoveToLastRow(MoveToLastRow),
+    MoveToLine(MoveToLine),
     MoveToMatchingBracket(MoveToMatchinBracket),
     MoveHalfPageDown(MoveHalfPageDown),
     MoveHalfPageUp(MoveHalfPageUp),
@@ -69,6 +79,8 @@ pub enum Action {
     MoveParagraphBackward(MoveParagraphBackward),
     FindForward(FindForward),
     TillForward(TillForward),
+    OperatorMotion(OperatorMotion),
+    WholeLines(WholeLines),
     InsertChar(InsertChar),
     LineBreak(LineBreak),
     AppendNewline(AppendNewline),
@@ -140,6 +152,16 @@ pub trait Execute {
     fn char_arg(&mut self) -> Option<&mut Option<char>> {
         None
     }
+
+    /// How an [`OperatorMotion`] treats the text this action moves over, or
+    /// `None` if it is not a motion or cannot move from the current state.
+    fn motion_kind(&self, _state: &EditorState) -> Option<MotionKind> {
+        None
+    }
+
+    /// Applies a count typed before the command, as in `3j` or `2dd`.
+    /// Actions that take no count ignore it.
+    fn set_count(&mut self, _count: usize) {}
 }
 
 pub trait Chainable {
